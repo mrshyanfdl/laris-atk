@@ -203,12 +203,25 @@ function rowToTx(r,type){
  const total=Number(r[map.total]||0) || (type==='out'?qty*storedPrice||qty*fallback:0);
  return {id:r[map.id],date,type,qty,qtyPcs,unit,isiPack:isi,itemId,note:r[map.note]||'',price:type==='out'?(storedPrice||fallback):0,total};
 }
+async function fetchAllRows(table,id,ascending){
+ const pageSize=500, rows=[];
+ for(let from=0;;from+=pageSize){
+  const {data,error}=await supabaseClient.from(table).select('*').order(id,{ascending}).range(from,from+pageSize-1);
+  if(error) throw error;
+  const page=data||[];
+  rows.push(...page);
+  if(page.length<pageSize) break;
+ }
+ return rows;
+}
 async function loadFromSupabase(){
- const {data:bs,error:be}=await supabaseClient.from(DB.barang.table).select('*').order(DB.barang.id,{ascending:true}); if(be) throw be;
- const {data:ins,error:ie}=await supabaseClient.from(DB.masuk.table).select('*').order(DB.masuk.id,{ascending:false}); if(ie) throw ie;
- const {data:outs,error:oe}=await supabaseClient.from(DB.keluar.table).select('*').order(DB.keluar.id,{ascending:false}); if(oe) throw oe;
- items=(bs||[]).map(rowToItem);
- tx=[...(ins||[]).map(r=>rowToTx(r,'in')),...(outs||[]).map(r=>rowToTx(r,'out'))].sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id)); dbReady=true;
+ const [bs,ins,outs]=await Promise.all([
+  fetchAllRows(DB.barang.table,DB.barang.id,true),
+  fetchAllRows(DB.masuk.table,DB.masuk.id,false),
+  fetchAllRows(DB.keluar.table,DB.keluar.id,false)
+ ]);
+ items=bs.map(rowToItem);
+ tx=[...ins.map(r=>rowToTx(r,'in')),...outs.map(r=>rowToTx(r,'out'))].sort((a,b)=>String(b.date).localeCompare(String(a.date))||Number(b.id)-Number(a.id)); dbReady=true;
 }
 async function refreshDB(){try{await loadFromSupabase();const status=document.getElementById('dbStatus');if(status){status.textContent='Database online';status.style.color='var(--green)'}renderHome();renderStock();renderOpname();if(document.getElementById('page-laporan').classList.contains('active'))renderReport()}catch(e){console.error(e);dbReady=false;const status=document.getElementById('dbStatus');if(status){status.textContent='Database offline';status.style.color='var(--red)'}toast('Database belum tersambung. Coba refresh halaman.')}}
 function localDateString(d=new Date()){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`}
